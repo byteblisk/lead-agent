@@ -13,6 +13,7 @@
 | Lead follow-up agent | תרחיש Make עם המודול Run an agent | Make | הסוכן עצמו: הלולאה, הכלים והתשובה |
 | Claude Sonnet 5.5 | המודל | Anthropic, דרך החיבור שלי ב-Make | מחליט על הצעד הבא בכל סיבוב של הלולאה |
 | Leads | טבלה ב-Airtable | Airtable | מקור האמת של כל הלידים. הסוכן קורא ממנה דרך כלים, והתרחיש כותב אליה את התוצאה |
+| Lead agent: save observations | תרחיש Make קטן עם שלושה מודולים | Make | הכלי `write_observation`: מקבל את טקסט התצפיות ושומר אותו ברשומה `observations` במחברת. המפתח קבוע בתוך התרחיש |
 | lead-agent-notebook | Data store ב-Make | Make | המחברת של הסוכן: כללים, תצפיות וסיכום הריצה האחרונה |
 | leads | פונקציה ב-Supabase | Supabase | השרת הקטן שבין הדשבורד הציבורי ל-Airtable. שומר את המפתח של Airtable בסוד ומחזיק עותק של הנתונים ל-15 דקות |
 | הדשבורד | אתר React | GitHub Pages | מציג לנציג את הלידים, את הציון ואת המלצת הסוכן |
@@ -38,7 +39,11 @@ flowchart TB
         AG <-.->|"קריאה ותשובה"| T1["search_leads<br/>קריאה"]
         AG <-.-> T2["get_lead<br/>קריאה"]
         AG <-.-> T3["read_notebook<br/>קריאה"]
-        AG <-.-> T4["write_observation<br/>כתיבה למחברת בלבד"]
+        AG <-.-> T4["write_observation<br/>Call a scenario"]
+    end
+
+    subgraph MAKE3["Make: Lead agent: save observations"]
+        OBS["Start scenario<br/>observations"] --> SAVE["Data store Add/replace<br/>המפתח קבוע: observations"] --> RET["Return output<br/>saved"]
     end
 
     AT[("Airtable<br/>טבלת Leads")]
@@ -54,7 +59,8 @@ flowchart TB
     T1 -.-> AT
     T2 -.-> AT
     T3 -.-> NB
-    T4 -.-> NB
+    T4 -.->|"observations"| OBS
+    SAVE --> NB
     UP -->|"ציון, סיכום, סטטוס,<br/>צעד הבא, הודעה מוצעת"| AT
     LR --> NB
     ERR --> AT
@@ -104,7 +110,8 @@ sequenceDiagram
     AT-->>C: עד 10 לידים דומים
     opt יש תצפית חדשה שנשענת על הנתונים
         C->>T: write_observation
-        T->>NB: שמירת רשימת התצפיות
+        T->>NB: התרחיש save observations שומר את הרשימה
+        NB-->>C: saved: observations
     end
     C-->>A: תשובה במבנה קבוע
     A->>AT: Update: aiScore, aiSummary, agentStatus, agentAction, agentDraft, agentReason, agentRunAt, agentTokens
