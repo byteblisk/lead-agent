@@ -1,0 +1,207 @@
+{
+  "name": "Daily leads brief",
+  "metadata": {
+    "version": 1,
+    "scenario": {
+      "roundtrips": 1,
+      "maxErrors": 3,
+      "autoCommit": true,
+      "autoCommitTriggerLast": true,
+      "sequential": false,
+      "confidential": false,
+      "dataloss": false,
+      "dlq": false,
+      "freshVariables": false
+    }
+  },
+  "flow": [
+    {
+      "id": 1,
+      "module": "airtable:ActionSearchRecords",
+      "version": 3,
+      "parameters": {
+        "__IMTCONN__": 13336435
+      },
+      "mapper": {
+        "base": "app1OI1LVdbGwYVkr",
+        "table": "tblkaSZFXjydS0iue",
+        "formulaField": "formula",
+        "formula": "IS_AFTER({created}, DATEADD(NOW(), -1, 'days'))",
+        "sort": [
+          {
+            "field": "fldvp4GlkOeCdrVRK",
+            "direction": "asc"
+          }
+        ],
+        "maxRecords": 100,
+        "useColumnId": true
+      },
+      "metadata": {
+        "designer": {
+          "x": 0,
+          "y": 0,
+          "name": "Leads of the last 24 hours"
+        }
+      }
+    },
+    {
+      "id": 2,
+      "module": "util:TextAggregator",
+      "version": 1,
+      "parameters": {
+        "feeder": 1,
+        "rowSeparator": "\n"
+      },
+      "mapper": {
+        "value": "{{1.fldfOE02fX7qyHp4H}} | {{1.fldgRqwyLlrFnrLdZ}} | {{1.fldDpWm41zY5X6HQ8}} | {{1.fldVgfqpxT1jBAugw}} | {{1.fldbGbVMJNCy5yCe2}} | {{1.fldTwSj3BkY3j3U0Q}} | {{1.fldOV76e2sX64mWig}} | {{1.fldpNzKaRubABLitW}} | {{1.fldBFSmpDRVoYnjpk}}"
+      },
+      "metadata": {
+        "designer": {
+          "x": 300,
+          "y": 0,
+          "name": "One line per lead"
+        }
+      }
+    },
+    {
+      "id": 3,
+      "module": "anthropic-claude:makeAnApiCall",
+      "version": 1,
+      "parameters": {
+        "__IMTCONN__": 13341258
+      },
+      "mapper": {
+        "url": "/v1/sessions",
+        "method": "POST",
+        "headers": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "anthropic-beta",
+            "value": "managed-agents-2026-04-01"
+          }
+        ],
+        "body": {
+          "agent": "agent_018JJ55puLBhwihKzryg4CRJ",
+          "environment_id": "env_01NbHRUut1cFRZ3M5B144Ky4",
+          "title": "Daily brief {{formatDate(now; \"DD.MM.YYYY\"; \"Asia/Jerusalem\")}}",
+          "budget": {
+            "type": "limit",
+            "max_list_cost": {
+              "amount": "50",
+              "currency": "USD"
+            }
+          },
+          "initial_events": [
+            {
+              "type": "user.message",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "Date: {{formatDate(now; \"DD.MM.YYYY\"; \"Asia/Jerusalem\")}}\nLeads created in the last 24 hours: {{length(split(2.text; newline))}}\n\n{{2.text}}"
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "metadata": {
+        "designer": {
+          "x": 600,
+          "y": 0,
+          "name": "Start a Console session"
+        }
+      }
+    },
+    {
+      "id": 4,
+      "module": "util:FunctionSleep",
+      "version": 1,
+      "parameters": {},
+      "mapper": {
+        "duration": 60
+      },
+      "metadata": {
+        "designer": {
+          "x": 900,
+          "y": 0,
+          "name": "Wait a minute"
+        }
+      }
+    },
+    {
+      "id": 5,
+      "module": "anthropic-claude:makeAnApiCall",
+      "version": 1,
+      "parameters": {
+        "__IMTCONN__": 13341258
+      },
+      "mapper": {
+        "url": "/v1/sessions/{{3.body.id}}/events",
+        "method": "GET",
+        "headers": [
+          {
+            "key": "anthropic-beta",
+            "value": "managed-agents-2026-04-01"
+          }
+        ],
+        "qs": [
+          {
+            "key": "types[]",
+            "value": "agent.message"
+          },
+          {
+            "key": "order",
+            "value": "desc"
+          },
+          {
+            "key": "limit",
+            "value": "1"
+          }
+        ]
+      },
+      "metadata": {
+        "designer": {
+          "x": 1200,
+          "y": 0,
+          "name": "Read the brief"
+        }
+      }
+    },
+    {
+      "id": 6,
+      "module": "airtable:ActionCreateRecord",
+      "version": 3,
+      "parameters": {
+        "__IMTCONN__": 13336435
+      },
+      "mapper": {
+        "base": "app1OI1LVdbGwYVkr",
+        "table": "tbljFsRCQYcxccT4Q",
+        "typecast": true,
+        "useColumnId": false,
+        "record": {
+          "fldPHKLw1re8altn8": "{{formatDate(now; \"DD.MM.YYYY\"; \"Asia/Jerusalem\")}}",
+          "flddKFJPXdP9TN84O": "{{5.body.data[1].content[1].text}}",
+          "fldQkrqinqaKpv4LB": "{{length(split(2.text; newline))}}",
+          "fldqwKsJ3oDO2VRIq": "{{3.body.id}}",
+          "fldtsAh3gedSe5Xz8": "{{if(5.body.data[1].content[1].text; \"done\"; \"pending\")}}",
+          "fldENK4nXhULsvMwb": "{{now}}"
+        }
+      },
+      "metadata": {
+        "designer": {
+          "x": 1500,
+          "y": 0,
+          "name": "Save the brief"
+        }
+      }
+    }
+  ],
+  "scheduling": {
+    "type": "daily",
+    "time": "18:00"
+  }
+}
