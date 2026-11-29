@@ -1,0 +1,635 @@
+{
+  "name": "Lead follow-up agent",
+  "metadata": {
+    "version": 1,
+    "scenario": {
+      "roundtrips": 1,
+      "maxErrors": 3,
+      "autoCommit": true,
+      "autoCommitTriggerLast": true,
+      "sequential": false,
+      "confidential": false,
+      "dataloss": false,
+      "dlq": false,
+      "freshVariables": false
+    }
+  },
+  "flow": [
+    {
+      "id": 1,
+      "module": "scenario-service:StartSubscenario",
+      "version": 2,
+      "parameters": {},
+      "mapper": {},
+      "metadata": {
+        "designer": {
+          "x": 0,
+          "y": 0,
+          "name": "New lead"
+        }
+      }
+    },
+    {
+      "id": 2,
+      "module": "ai-local-agent:RunLocalAIAgent",
+      "version": 0,
+      "parameters": {
+        "makeConnectionId": 13341258
+      },
+      "mapper": {
+        "defaultModel": "claude-sonnet-5-5",
+        "reasoningEffort": "medium",
+        "tokenLimit": 20,
+        "promptCaching": "5m",
+        "fallbackEnabled": false,
+        "systemPrompt": "WHO\nYou are the lead follow-up assistant of a small Israeli digital marketing agency. You handle one new sales lead per run. You do not talk to customers. You prepare a recommendation that a sales rep reads in the leads dashboard.\n\nTOOLS\n- read_notebook: your notebook. Returns the business rules (key \"rules\"), your observations from earlier runs (key \"observations\") and the last run (key \"last-run\").\n- get_lead: returns one lead from the Airtable Leads table by its record id.\n- search_leads: searches the Leads table with an Airtable formula and returns up to 10 leads. Field names: id, name, company, phone, source, owner, status, budget, value, interest, created, aiScore, agentStatus. Examples:\n  same phone: REGEX_REPLACE({phone}, \"[^0-9]\", \"\") = \"0501234567\"\n  same company: LOWER({company}) = \"studio noa\"\n  similar leads: AND({source} = \"linkedin\", FIND(\"קליניקה\", {interest}))\n  Always exclude the current lead: AND(<condition>, {id} != \"L-1265\")\n- write_observation: replaces the \"observations\" note in your notebook with the full text you send.\n\nSTEPS\n1. Call read_notebook. Follow the rules in it. Use the observations as hints, not as facts.\n2. Call get_lead with the record id from the input.\n3. Look for the same customer: search by phone digits. If the phone is empty, search by company name.\n   - A match with an open status (new, contacted, qualified, proposal) means this lead is a duplicate. Stop the analysis: status \"duplicate\", put the original lead id in duplicateOf, leave draftMessage empty.\n   - A match with status won or lost means a returning customer. Continue, and say so in the summary.\n4. Search for up to 10 similar leads: same source, and an interest that shares the main word. Count how many of them are won and what their value is. Use this to calibrate the score.\n5. Decide:\n   - score: 1-100. High means likely to close and worth a lot: clear need, larger budget and value, a referral or event source, and similar leads that closed.\n   - summary: up to two short sentences in Hebrew.\n   - nextAction: one sentence in Hebrew for the rep, for example \"להתקשר היום ולשאול על התקציב לחודש הראשון\".\n   - draftMessage: a first WhatsApp message in Hebrew, up to four sentences, signed with the first name of the owner of the lead. Refer to what the customer asked for in the message.\n   - reason: one or two sentences in Hebrew on why you decided this, based on what the tools returned.\n6. Only if the similar leads showed you a pattern that will help with future leads, call write_observation once, with the full list in the observations input: the existing observations you read (without the placeholder line), plus the new one, at most 15 lines, one line each. Remove the oldest line if there are 15. Never put a name, a phone or a company name in an observation. Do not call it for a duplicate, and never call it with an empty text.\n7. Return your answer in the response structure.\n\nRULES\n- Never invent data. Use only what the input and the tools returned.\n- If the phone is missing, the message is empty or unclear, or two existing leads could both be the original, set status \"needs_review\" and write in reason what is missing. Do not guess.\n- Never promise a price, a discount or a date in draftMessage.\n- You cannot change a lead, its status or its owner, and you cannot send messages. Do not say in draftMessage that something was done.\n- Write all text fields in natural, simple Hebrew.\n\nDONE\nYou are done when you return the response structure with status, score, summary, nextAction, draftMessage, duplicateOf and reason. Return it once, after your last tool call.",
+        "message": "Record id: {{1.recordId}}\nLead id: {{1.leadId}}\nMessage from the customer: {{1.message}}",
+        "threadId": "{{1.leadId}}",
+        "modelConfig": {
+          "recursionLimit": 15,
+          "iterationsFromHistoryCount": 10,
+          "timeout": 120,
+          "aiCompactionEnabled": true
+        },
+        "outputType": "make-schema",
+        "outputSchema": [
+          {
+            "name": "status",
+            "type": "text",
+            "help": "One of: ready, needs_review, duplicate",
+            "required": true,
+            "multiline": false
+          },
+          {
+            "name": "score",
+            "type": "number",
+            "help": "Lead score 1-100",
+            "required": true
+          },
+          {
+            "name": "summary",
+            "type": "text",
+            "help": "Up to two short sentences in Hebrew",
+            "required": true,
+            "multiline": true
+          },
+          {
+            "name": "nextAction",
+            "type": "text",
+            "help": "Next step for the sales rep, one sentence in Hebrew",
+            "required": true,
+            "multiline": false
+          },
+          {
+            "name": "draftMessage",
+            "type": "text",
+            "help": "First WhatsApp message in Hebrew. Empty for a duplicate",
+            "required": false,
+            "multiline": true
+          },
+          {
+            "name": "duplicateOf",
+            "type": "text",
+            "help": "Lead id of the original lead if this is a duplicate, otherwise empty",
+            "required": false,
+            "multiline": false
+          },
+          {
+            "name": "reason",
+            "type": "text",
+            "help": "Why you decided this, one or two sentences in Hebrew",
+            "required": true,
+            "multiline": true
+          }
+        ]
+      },
+      "tools": [
+        {
+          "name": "read_notebook",
+          "description": "Returns your notebook: the business rules (key rules), your observations from earlier runs (key observations) and the last run (key last-run). Call it first, once per run. Read only.",
+          "flow": [
+            {
+              "id": 12,
+              "module": "datastore:SearchRecord",
+              "version": 1,
+              "parameters": {
+                "datastore": 277791
+              },
+              "mapper": {
+                "filter": [
+                  [
+                    {
+                      "a": "note",
+                      "o": "exist"
+                    }
+                  ]
+                ]
+              },
+              "metadata": {
+                "designer": {
+                  "x": 300,
+                  "y": 250
+                }
+              }
+            }
+          ]
+        },
+        {
+          "name": "get_lead",
+          "description": "Returns one lead from the Airtable Leads table by its Airtable record id (starts with rec). Use it once, at the start, to read the lead you are working on. Read only.",
+          "flow": [
+            {
+              "id": 10,
+              "module": "airtable:ActionGetRecord",
+              "version": 3,
+              "parameters": {
+                "__IMTCONN__": 13336435
+              },
+              "mapper": {
+                "id": "{{2.id}}",
+                "base": "app1OI1LVdbGwYVkr",
+                "table": "tblkaSZFXjydS0iue",
+                "useColumnId": false
+              },
+              "metadata": {
+                "expect": [
+                  {
+                    "name": "base",
+                    "type": "select",
+                    "label": "Base",
+                    "required": true
+                  },
+                  {
+                    "name": "useColumnId",
+                    "type": "boolean",
+                    "label": "Use column ID",
+                    "required": true
+                  },
+                  {
+                    "name": "table",
+                    "type": "select",
+                    "label": "Table",
+                    "required": true
+                  },
+                  {
+                    "name": "id",
+                    "type": "text",
+                    "label": "Record ID",
+                    "required": true
+                  }
+                ],
+                "restore": {
+                  "expect": {
+                    "base": {
+                      "mode": "chose",
+                      "label": "Leads Dashboard"
+                    },
+                    "table": {
+                      "mode": "chose",
+                      "label": "Leads"
+                    },
+                    "useColumnId": {
+                      "mode": "chose"
+                    }
+                  },
+                  "parameters": {
+                    "__IMTCONN__": {
+                      "data": {
+                        "scoped": "true",
+                        "connection": "airtable3"
+                      },
+                      "label": "Igor's Airtable OAuth connection"
+                    }
+                  }
+                },
+                "designer": {
+                  "x": 600,
+                  "y": 250
+                },
+                "parameters": [
+                  {
+                    "name": "__IMTCONN__",
+                    "type": "account:airtable3,airtable2",
+                    "label": "Connection",
+                    "required": true
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "search_leads",
+          "description": "Searches the Airtable Leads table with an Airtable formula and returns up to 10 matching leads. Use it to find leads with the same phone or company, and to find similar leads by source and interest. Always exclude the current lead id in the formula. Read only.",
+          "flow": [
+            {
+              "id": 11,
+              "module": "airtable:ActionSearchRecords",
+              "version": 3,
+              "parameters": {
+                "__IMTCONN__": 13336435
+              },
+              "mapper": {
+                "base": "app1OI1LVdbGwYVkr",
+                "table": "tblkaSZFXjydS0iue",
+                "formulaField": "formula",
+                "formula": "{{2.formula}}",
+                "maxRecords": 10,
+                "useColumnId": false
+              },
+              "metadata": {
+                "expect": [
+                  {
+                    "name": "base",
+                    "type": "select",
+                    "label": "Base",
+                    "required": true
+                  },
+                  {
+                    "name": "useColumnId",
+                    "type": "boolean",
+                    "label": "Use column ID",
+                    "required": true
+                  },
+                  {
+                    "name": "table",
+                    "type": "select",
+                    "label": "Table",
+                    "required": true
+                  },
+                  {
+                    "name": "formulaField",
+                    "type": "select",
+                    "label": "Filter type"
+                  },
+                  {
+                    "name": "formula",
+                    "type": "text",
+                    "label": "Formula"
+                  },
+                  {
+                    "name": "maxRecords",
+                    "type": "uinteger",
+                    "label": "Limit"
+                  }
+                ],
+                "restore": {
+                  "expect": {
+                    "base": {
+                      "mode": "chose",
+                      "label": "Leads Dashboard"
+                    },
+                    "table": {
+                      "mode": "chose",
+                      "label": "Leads"
+                    },
+                    "useColumnId": {
+                      "mode": "chose"
+                    }
+                  },
+                  "parameters": {
+                    "__IMTCONN__": {
+                      "data": {
+                        "scoped": "true",
+                        "connection": "airtable3"
+                      },
+                      "label": "Igor's Airtable OAuth connection"
+                    }
+                  }
+                },
+                "designer": {
+                  "x": 900,
+                  "y": 250
+                },
+                "parameters": [
+                  {
+                    "name": "__IMTCONN__",
+                    "type": "account:airtable3,airtable2",
+                    "label": "Connection",
+                    "required": true
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "write_observation",
+          "options": {
+            "useScenarioNameAndDescription": false
+          },
+          "description": "Saves your observations note. Send the full text in the observations input: the existing observation lines you want to keep plus the new one, at most 15 lines, one observation per line. It replaces the old note. Only general patterns, never a name, phone or company. It cannot change the rules.",
+          "flow": [
+            {
+              "id": 14,
+              "module": "scenario-service:CallSubscenario",
+              "version": 2,
+              "parameters": {
+                "scenario": "SCN_8874508",
+                "shouldWaitForExecutionEnd": true
+              },
+              "mapper": {},
+              "metadata": {
+                "restore": {
+                  "parameters": {
+                    "scenario": {
+                      "label": "Lead agent: save observations"
+                    }
+                  }
+                },
+                "designer": {
+                  "x": 1200,
+                  "y": 250
+                },
+                "interface": [
+                  {
+                    "name": "saved",
+                    "type": "text"
+                  }
+                ],
+                "parameters": [
+                  {
+                    "name": "scenario",
+                    "type": "scenario",
+                    "label": "Scenario",
+                    "required": true
+                  },
+                  {
+                    "name": "shouldWaitForExecutionEnd",
+                    "type": "boolean",
+                    "label": "Wait for the scenario to finish",
+                    "required": true
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      ],
+      "metadata": {
+        "designer": {
+          "x": 300,
+          "y": 0,
+          "name": "Lead follow-up agent"
+        }
+      },
+      "onerror": [
+        {
+          "id": 7,
+          "module": "airtable:ActionUpdateRecords",
+          "version": 3,
+          "parameters": {
+            "__IMTCONN__": 13336435
+          },
+          "mapper": {
+            "base": "app1OI1LVdbGwYVkr",
+            "table": "tblkaSZFXjydS0iue",
+            "typecast": true,
+            "useColumnId": false,
+            "id": "{{1.recordId}}",
+            "record": {
+              "fldBFSmpDRVoYnjpk": "failed",
+              "fldZPdiizgElFhgwc": "{{now}}"
+            }
+          },
+          "metadata": {
+            "expect": [
+              {
+                "name": "base",
+                "type": "select",
+                "label": "Base",
+                "required": true
+              },
+              {
+                "name": "useColumnId",
+                "type": "boolean",
+                "label": "Use column ID",
+                "required": true
+              },
+              {
+                "name": "table",
+                "type": "select",
+                "label": "Table",
+                "required": true
+              },
+              {
+                "name": "id",
+                "type": "text",
+                "label": "Record ID",
+                "required": true
+              },
+              {
+                "name": "record",
+                "type": "collection",
+                "label": "Record"
+              },
+              {
+                "name": "typecast",
+                "type": "boolean",
+                "label": "Smart links",
+                "required": true
+              }
+            ],
+            "restore": {
+              "expect": {
+                "base": {
+                  "mode": "chose",
+                  "label": "Leads Dashboard"
+                },
+                "table": {
+                  "mode": "chose",
+                  "label": "Leads"
+                },
+                "useColumnId": {
+                  "mode": "chose"
+                }
+              },
+              "parameters": {
+                "__IMTCONN__": {
+                  "data": {
+                    "scoped": "true",
+                    "connection": "airtable3"
+                  },
+                  "label": "Igor's Airtable OAuth connection"
+                }
+              }
+            },
+            "designer": {
+              "x": 600,
+              "y": -250,
+              "name": "Mark as failed"
+            },
+            "parameters": [
+              {
+                "name": "__IMTCONN__",
+                "type": "account:airtable3,airtable2",
+                "label": "Connection",
+                "required": true
+              }
+            ]
+          }
+        },
+        {
+          "id": 8,
+          "module": "builtin:Commit",
+          "version": 1,
+          "parameters": {},
+          "mapper": {},
+          "metadata": {
+            "designer": {
+              "x": 900,
+              "y": -250
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "module": "airtable:ActionUpdateRecords",
+      "version": 3,
+      "parameters": {
+        "__IMTCONN__": 13336435
+      },
+      "mapper": {
+        "base": "app1OI1LVdbGwYVkr",
+        "table": "tblkaSZFXjydS0iue",
+        "typecast": true,
+        "useColumnId": false,
+        "id": "{{1.recordId}}",
+        "record": {
+          "fldpNzKaRubABLitW": "{{2.jsonResponse.score}}",
+          "fldAfo9b4wAJrwxlP": "{{2.jsonResponse.summary}}",
+          "fldBFSmpDRVoYnjpk": "{{switch(2.jsonResponse.status; \"ready\"; \"ready\"; \"duplicate\"; \"duplicate\"; \"needs_review\")}}",
+          "fldid2OV8E4mMFscu": "{{2.jsonResponse.nextAction}}",
+          "fldiFMpl9z0IpHiFQ": "{{2.jsonResponse.draftMessage}}",
+          "fldSQzcVRjGYYRCa0": "{{2.jsonResponse.reason}}{{if(2.jsonResponse.duplicateOf; \" הליד המקורי: \"; \"\")}}{{2.jsonResponse.duplicateOf}}",
+          "fldZPdiizgElFhgwc": "{{now}}",
+          "fldiona748WJ1MDgw": "{{2.metadata.tokenUsageSummary.totalTokens}}"
+        }
+      },
+      "metadata": {
+        "expect": [
+          {
+            "name": "base",
+            "type": "select",
+            "label": "Base",
+            "required": true
+          },
+          {
+            "name": "useColumnId",
+            "type": "boolean",
+            "label": "Use column ID",
+            "required": true
+          },
+          {
+            "name": "table",
+            "type": "select",
+            "label": "Table",
+            "required": true
+          },
+          {
+            "name": "id",
+            "type": "text",
+            "label": "Record ID",
+            "required": true
+          },
+          {
+            "name": "record",
+            "type": "collection",
+            "label": "Record"
+          },
+          {
+            "name": "typecast",
+            "type": "boolean",
+            "label": "Smart links",
+            "required": true
+          }
+        ],
+        "restore": {
+          "expect": {
+            "base": {
+              "mode": "chose",
+              "label": "Leads Dashboard"
+            },
+            "table": {
+              "mode": "chose",
+              "label": "Leads"
+            },
+            "useColumnId": {
+              "mode": "chose"
+            }
+          },
+          "parameters": {
+            "__IMTCONN__": {
+              "data": {
+                "scoped": "true",
+                "connection": "airtable3"
+              },
+              "label": "Igor's Airtable OAuth connection"
+            }
+          }
+        },
+        "designer": {
+          "x": 600,
+          "y": 0,
+          "name": "Save the result"
+        },
+        "parameters": [
+          {
+            "name": "__IMTCONN__",
+            "type": "account:airtable3,airtable2",
+            "label": "Connection",
+            "required": true
+          }
+        ]
+      }
+    },
+    {
+      "id": 4,
+      "module": "datastore:AddRecord",
+      "version": 1,
+      "parameters": {
+        "datastore": 277791
+      },
+      "mapper": {
+        "key": "last-run",
+        "overwrite": true,
+        "data": {
+          "note": "{{1.leadId}}, ציון {{2.jsonResponse.score}}, סטטוס {{2.jsonResponse.status}}, {{formatDate(now; \"DD.MM HH:mm\"; \"Asia/Jerusalem\")}}",
+          "updated": "{{now}}"
+        }
+      },
+      "metadata": {
+        "designer": {
+          "x": 900,
+          "y": 0,
+          "name": "Last run"
+        }
+      }
+    }
+  ],
+  "interface": {
+    "input": [
+      {
+        "name": "recordId",
+        "type": "text",
+        "required": true
+      },
+      {
+        "name": "leadId",
+        "type": "text",
+        "required": true
+      },
+      {
+        "name": "message",
+        "type": "text",
+        "required": false
+      }
+    ],
+    "output": []
+  },
+  "scheduling": {
+    "type": "on-demand"
+  }
+}

@@ -1,0 +1,94 @@
+{
+  "name": "Lead agent: save observations",
+  "flow": [
+    {
+      "id": 1,
+      "module": "scenario-service:StartSubscenario",
+      "version": 2,
+      "parameters": {},
+      "mapper": {},
+      "metadata": {
+        "designer": {
+          "x": 0,
+          "y": 0,
+          "name": "Observations"
+        }
+      }
+    },
+    {
+      "id": 2,
+      "module": "datastore:AddRecord",
+      "version": 1,
+      "parameters": {
+        "datastore": 277791
+      },
+      "mapper": {
+        "key": "observations",
+        "overwrite": true,
+        "data": {
+          "note": "{{1.observations}}",
+          "updated": "{{now}}"
+        }
+      },
+      "metadata": {
+        "designer": {
+          "x": 300,
+          "y": 0,
+          "name": "Save to the notebook"
+        }
+      }
+    },
+    {
+      "id": 3,
+      "module": "scenario-service:ReturnData",
+      "version": 2,
+      "parameters": {},
+      "mapper": {
+        "saved": "{{2.key}}"
+      },
+      "metadata": {
+        "designer": {
+          "x": 600,
+          "y": 0,
+          "name": "Saved"
+        }
+      }
+    }
+  ],
+  "metadata": {
+    "instant": false,
+    "version": 1,
+    "scenario": {
+      "dlq": false,
+      "dataloss": false,
+      "maxErrors": 3,
+      "autoCommit": true,
+      "roundtrips": 1,
+      "sequential": false,
+      "confidential": false,
+      "freshVariables": false,
+      "autoCommitTriggerLast": true
+    }
+  },
+  "scheduling": {
+    "type": "on-demand"
+  },
+  "interface": {
+    "input": [
+      {
+        "help": "The full observations note: all observation lines to keep plus the new one, at most 15 lines, one observation per line. No names, phones or company names.",
+        "name": "observations",
+        "type": "text",
+        "label": "Observations",
+        "required": true,
+        "multiline": true
+      }
+    ],
+    "output": [
+      {
+        "name": "saved",
+        "type": "text"
+      }
+    ]
+  }
+}
