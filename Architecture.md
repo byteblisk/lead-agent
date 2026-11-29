@@ -14,6 +14,9 @@
 | Claude Sonnet 5.5 | המודל | Anthropic, דרך החיבור שלי ב-Make | מחליט על הצעד הבא בכל סיבוב של הלולאה |
 | Leads | טבלה ב-Airtable | Airtable | מקור האמת של כל הלידים. הסוכן קורא ממנה דרך כלים, והתרחיש כותב אליה את התוצאה |
 | Lead agent: save observations | תרחיש Make קטן עם שלושה מודולים | Make | הכלי `write_observation`: מקבל את טקסט התצפיות ושומר אותו ברשומה `observations` במחברת. המפתח קבוע בתוך התרחיש |
+| Daily leads brief | תרחיש Make מתוזמן | Make | פעם ביום אוסף את הלידים של 24 השעות האחרונות, שולח אותם לסוכן ב-Console ושומר את הסיכום |
+| leads-daily-brief | סוכן ב-Claude Console (Managed Agents) | Anthropic | כותב את הסיכום היומי למנהל. בלי כלים ובלי גישה לרשת |
+| Daily briefs | טבלה ב-Airtable | Airtable | הסיכומים היומיים, עם מזהה ה-Session של כל אחד |
 | lead-agent-notebook | Data store ב-Make | Make | המחברת של הסוכן: כללים, תצפיות וסיכום הריצה האחרונה |
 | leads | פונקציה ב-Supabase | Supabase | השרת הקטן שבין הדשבורד הציבורי ל-Airtable. שומר את המפתח של Airtable בסוד ומחזיק עותק של הנתונים ל-15 דקות |
 | הדשבורד | אתר React | GitHub Pages | מציג לנציג את הלידים, את הציון ואת המלצת הסוכן |
@@ -133,11 +136,40 @@ sequenceDiagram
 
 אם הריצה נכשלת, למשל כי החיבור ל-Anthropic נפל או שהסוכן הגיע לתקרה של 15 צעדים, מודול טיפול בשגיאות כותב `failed` בשדה `agentStatus`. בדשבורד הליד מופיע עם תגית "נכשל", והנציג מטפל בו ידנית כמו לפני שהיה סוכן.
 
+## הסיכום היומי ב-Claude Console
+
+הסוכן השני רץ אצל Anthropic, ו-Make מפעיל אותו דרך ה-API של Managed Agents. Make לא מחכה לזרם האירועים. הוא פותח Session עם ההודעה הראשונה, מחכה דקה, ואז קורא את ההודעה האחרונה של הסוכן.
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant M as Make: Daily leads brief
+    participant AT as Airtable
+    participant API as Claude API
+    participant S as Session ב-Console
+    participant B as Daily briefs
+
+    Note over M: כל יום ב-18:00, או הרצה ידנית
+    M->>AT: לידים מ-24 השעות האחרונות
+    AT-->>M: הלידים עם ההמלצות של סוכן המעקב
+    M->>M: שורה לכל ליד, בלי שם, טלפון ועסק
+    M->>API: POST /v1/sessions: סוכן, Environment, תקציב, הודעה
+    API->>S: Session חדש
+    API-->>M: מזהה ה-Session
+    S->>S: הסוכן כותב את הסיכום
+    M->>M: Sleep, דקה
+    M->>API: GET /v1/sessions/{id}/events, ההודעה האחרונה של הסוכן
+    API-->>M: הסיכום
+    M->>B: תאריך, סיכום, מספר לידים, מזהה Session, סטטוס
+```
+
+ה-Session נשאר ב-Console אחרי הריצה, ושם אפשר לראות ב-Session viewer את ההודעה, את התשובה ואת העלות. אם הסוכן לא סיים תוך דקה, השורה נשמרת כ-pending עם מזהה ה-Session, והתשובה מחכה ב-Console.
+
 ## איפה נשמר כל סוד
 
 | סוד | איפה הוא שמור | מי משתמש בו |
 |---|---|---|
-| המפתח של Anthropic | בחיבור Anthropic Claude ב-Make | המודול Run an agent |
+| המפתח של Anthropic | בחיבור Anthropic Claude ב-Make | המודול Run an agent, והקריאות ל-Console בתרחיש Daily leads brief |
 | החיבור ל-Airtable | בחיבור OAuth של Airtable ב-Make | כלי החיפוש, כלי השליפה ומודול העדכון |
 | המפתח של Airtable לדשבורד | בסודות של Supabase | הפונקציה `leads` |
 | כתובות ה-webhook | ב-Make ובסודות של Supabase | השולחים והפונקציה |
